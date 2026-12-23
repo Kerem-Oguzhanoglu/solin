@@ -116,6 +116,7 @@ tr.sel td{background:#13341f}
      font:inherit;font-size:1rem;padding:.6rem .8rem;text-align:center;width:min(280px,80vw)">
    <button id="gbtn" style="background:#4dff91;border:none;border-radius:6px;color:#02100a;
      font:inherit;font-weight:700;font-size:.9rem;padding:.6rem 1.6rem">BAĞLAN</button>
+   <div id="gmsg" style="color:#ffd24d;font-size:.68rem;max-width:320px;line-height:1.6;min-height:1.2em"></div>
    <div style="color:#2fa85a;font-size:.62rem;max-width:320px;line-height:1.6">
      Bağlantı herkese açık bir MQTT brokerı üzerinden kuruluyor.
      Kodu bilen herkes aynı veriyi görebilir.</div>
@@ -207,7 +208,10 @@ const selTrack=()=>tracks.find(t=>t.id===sim.sel)||null;
 /* ---- veri: MQTT uzerinden ----------------------------------------
    Kart ve bu sayfa ayni brokera baglaniyor, veri orada bulusuyor.
    Iki taraf da disari dogru baglandigi icin modemler engel olmuyor.  */
-const BROKER='ws://broker.emqx.io:8083/mqtt';
+// Sayfa bir adresten (https) acildiysa guvenli WebSocket sart: tarayici
+// https sayfadan guvensiz baglantiya izin vermiyor. Dosya olarak acildiysa
+// duz ws de calisiyor. Hangisi gerekiyorsa kendisi seciyor.
+const BROKER = 'wss://broker.emqx.io:8084/mqtt';
 let CODE=(location.hash||'').slice(1).trim();
 let mq=null;
 
@@ -217,10 +221,18 @@ function setCode(c){
   if(mq){ try{mq.end(true);}catch(e){} mq=null; }
   start();
 }
+function gmsg(s){ const e=document.getElementById('gmsg'); if(e) e.textContent=s; }
+function gateOpen(){ const g=document.getElementById('gate'); return g && g.style.display!=='none'; }
+let gTimer=null;
 function start(){
   const id='solin-web-'+Math.random().toString(16).slice(2,8);
+  gmsg('Brokera bağlanılıyor...');
+  if(gTimer) clearTimeout(gTimer);
+  gTimer=setTimeout(()=>{ if(gateOpen()) gmsg('Brokera ulaşılamadı. Ağ bu bağlantıyı engelliyor olabilir.'); },12000);
   mq=mqtt.connect(BROKER,{clientId:id,clean:true,reconnectPeriod:3000,connectTimeout:8000});
   mq.on('connect',()=>{
+    clearTimeout(gTimer);
+    gmsg('');
     mq.subscribe('solin/'+CODE+'/d');
     document.getElementById('gate').style.display='none';
     beat();
@@ -235,8 +247,9 @@ function start(){
       if(!online){ online=true; document.body.classList.remove('off'); }
     }catch(e){}
   });
-  mq.on('close',()=>{ online=false; document.body.classList.add('off'); });
-  mq.on('error',()=>{});
+  mq.on('close',()=>{ online=false; document.body.classList.add('off');
+    if(gateOpen()) gmsg('Bağlantı kapandı, yeniden deneniyor...'); });
+  mq.on('error',(e)=>{ if(gateOpen()) gmsg('Hata: '+((e&&e.message)||e)); });
 }
 // "buradayim" sinyali: kart ancak izleyen varken sik yayin yapiyor
 function beat(){ if(mq&&mq.connected) mq.publish('solin/'+CODE+'/w','1'); }
